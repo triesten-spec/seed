@@ -134,50 +134,57 @@ const locationLabel = hasLocal
   ? seedDest.replace(process.cwd(), '.')
   : seedDest.replace(os.homedir(), '~');
 
-// Check if already installed
-if (fs.existsSync(seedDest)) {
-  console.log(`  ${yellow}Existing installation found at ${locationLabel}${reset}`);
-  console.log(`  Updating...`);
-  fs.rmSync(seedDest, { recursive: true, force: true });
-}
-
 console.log(`  Installing to ${cyan}${locationLabel}${reset}\n`);
 
 // Copy skill files
 const src = path.join(__dirname, '..');
 
-// Copy entry point
-fs.mkdirSync(seedDest, { recursive: true });
-fs.copyFileSync(path.join(src, 'seed.md'), path.join(seedDest, 'seed.md'));
-console.log(`  ${green}+${reset} seed.md ${dim}(entry point)${reset}`);
+// Stage the whole install in a temp dir first, then swap it into place only
+// after every copy succeeds. An interrupted or failing copy therefore never
+// destroys an existing working install.
+const staging = path.join(claudeDir, 'commands', `.seed-staging-${process.pid}`);
+fs.rmSync(staging, { recursive: true, force: true });
 
-// Copy tasks
-const tasksSrc = path.join(src, 'tasks');
-const tasksDest = path.join(seedDest, 'tasks');
-copyDir(tasksSrc, tasksDest);
-const taskCount = countFiles(tasksSrc, '.md');
-console.log(`  ${green}+${reset} tasks/ ${dim}(${taskCount} task files)${reset}`);
+try {
+  fs.mkdirSync(staging, { recursive: true });
 
-// Copy data
-const dataSrc = path.join(src, 'data');
-const dataDest = path.join(seedDest, 'data');
-copyDir(dataSrc, dataDest);
-const dataCount = countFiles(dataSrc, '.md');
-const typeCount = fs.readdirSync(dataSrc, { withFileTypes: true }).filter(e => e.isDirectory()).length;
-console.log(`  ${green}+${reset} data/ ${dim}(${typeCount} types, ${dataCount} files)${reset}`);
+  // Entry point
+  fs.copyFileSync(path.join(src, 'seed.md'), path.join(staging, 'seed.md'));
+  console.log(`  ${green}+${reset} seed.md ${dim}(entry point)${reset}`);
 
-// Copy templates
-const templatesSrc = path.join(src, 'templates');
-const templatesDest = path.join(seedDest, 'templates');
-copyDir(templatesSrc, templatesDest);
-const templateCount = countFiles(templatesSrc, '.md');
-console.log(`  ${green}+${reset} templates/ ${dim}(${templateCount} planning templates)${reset}`);
+  // Tasks
+  const tasksSrc = path.join(src, 'tasks');
+  copyDir(tasksSrc, path.join(staging, 'tasks'));
+  console.log(`  ${green}+${reset} tasks/ ${dim}(${countFiles(tasksSrc, '.md')} task files)${reset}`);
 
-// Copy checklists
-const checklistsSrc = path.join(src, 'checklists');
-const checklistsDest = path.join(seedDest, 'checklists');
-copyDir(checklistsSrc, checklistsDest);
-console.log(`  ${green}+${reset} checklists/ ${dim}(planning quality gate)${reset}`);
+  // Data
+  const dataSrc = path.join(src, 'data');
+  copyDir(dataSrc, path.join(staging, 'data'));
+  const typeCount = fs.readdirSync(dataSrc, { withFileTypes: true }).filter(e => e.isDirectory()).length;
+  console.log(`  ${green}+${reset} data/ ${dim}(${typeCount} types, ${countFiles(dataSrc, '.md')} files)${reset}`);
+
+  // Templates
+  const templatesSrc = path.join(src, 'templates');
+  copyDir(templatesSrc, path.join(staging, 'templates'));
+  console.log(`  ${green}+${reset} templates/ ${dim}(${countFiles(templatesSrc, '.md')} planning templates)${reset}`);
+
+  // Checklists
+  copyDir(path.join(src, 'checklists'), path.join(staging, 'checklists'));
+  console.log(`  ${green}+${reset} checklists/ ${dim}(planning quality gate)${reset}`);
+
+  // Swap staging into place only after every copy above succeeded.
+  if (fs.existsSync(seedDest)) {
+    console.log(`  ${yellow}Existing installation found at ${locationLabel} — updating${reset}`);
+    fs.rmSync(seedDest, { recursive: true, force: true });
+  }
+  fs.mkdirSync(path.dirname(seedDest), { recursive: true });
+  fs.renameSync(staging, seedDest);
+} catch (err) {
+  fs.rmSync(staging, { recursive: true, force: true });
+  console.error(`\n  ${yellow}Install failed:${reset} ${err.message}`);
+  console.error(`  Your existing installation (if any) was left untouched.`);
+  process.exit(1);
+}
 
 console.log(`
   ${green}Done!${reset} Open Claude Code and type ${cyan}/seed${reset} to start.
